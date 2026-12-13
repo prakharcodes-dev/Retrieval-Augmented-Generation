@@ -11,7 +11,6 @@ import os
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 import pandas as pd
 import streamlit as st
@@ -31,7 +30,6 @@ from app.ingestion.validator import DocumentValidator
 from app.retrieval.bm25_index import BM25Index
 from app.retrieval.vector_retriever import VectorRetriever
 from app.vectorstore.chroma_store import ChromaVectorStore
-from reddis_metadata import save_metadata as save_reddis_metadata
 
 st.set_page_config(
     page_title="RAG Document Assistant",
@@ -148,13 +146,6 @@ def main():
 
                             if result["status"] == "success":
                                 st.session_state.processed_hashes.add(val_res.file_hash)
-                                save_reddis_metadata(f"rag:document:{val_res.file_hash}", {
-                                    "project": "rag",
-                                    "documentHash": val_res.file_hash,
-                                    "status": "indexed",
-                                    "chunksStored": result.get("chunks_stored", 0),
-                                    "savedAt": datetime.now(timezone.utc).isoformat()
-                                })
                                 st.session_state.app_state = OperationState.READY
                                 duration_msg = f" in {result.get('duration_seconds', 0):.2f}s" if "duration_seconds" in result else ""
                                 st.success(f"Successfully ingested '{val_res.sanitized_filename}' ({result['chunks_stored']} chunks stored{duration_msg}).")

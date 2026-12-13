@@ -74,13 +74,12 @@ class VectorRetriever(BaseRetriever):
         if not query or not query.strip():
             return []
         k = max(1, int(top_k if top_k is not None else settings.TOP_K))
-        if self.vector_store.get_count() == 0:
-            return []
-
         try:
             dense = self.vector_store.query(
                 query_text=query,
-                top_k=min(self.vector_store.get_count(), max(k, self.dense_candidate_k)),
+                # The vector store caps this value to its collection size. Avoid
+                # a separate count query on every user question.
+                top_k=max(k, self.dense_candidate_k),
                 where=where,
             )
             sparse = self.sparse_index.search(query, top_k=self.sparse_candidate_k, where=where)
