@@ -167,9 +167,12 @@ def ingest_documents(
 
             if file_ext == "pdf":
                 # Calculate safe batch size based on available RAM
-                safe_batch = ResourceGuard.calculate_safe_batch_size(
-                    total_items=val_info["total_pages"],
-                    default_batch_size=batch_size
+                safe_batch = min(
+                    max(1, int(batch_size)),
+                    ResourceGuard.calculate_safe_batch_size(
+                        total_items=val_info["total_pages"],
+                        default_batch_size=batch_size,
+                    ),
                 )
                 for page_batch in loader.stream_pdf_batches(file_path, batch_size=safe_batch):
                     if not page_batch:

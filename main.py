@@ -1,7 +1,7 @@
-import os
 import sys
-import time
 import threading
+import tempfile
+import shutil
 from pathlib import Path
 from typing import List, Dict, Any
 
@@ -20,7 +20,7 @@ _runtime = None
 
 
 def get_runtime():
-    """Initialize database and retrieval only inside an authenticated callback."""
+    """Initialize database and retrieval only inside an application callback."""
     global _runtime
     if _runtime is None:
         with _runtime_lock:
@@ -39,20 +39,18 @@ def process_ingestion(files: List[Any]) -> tuple[str, str]:
     if not files:
         return "⚠️ Please select at least one PDF or TXT file to ingest.", get_db_stats()
 
-    session_id = f"upload_{int(time.time())}"
-    data_dir = Path(f"data/uploads/{session_id}")
-    data_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="rag-upload-") as temp_dir:
+        data_dir = Path(temp_dir)
+        for index, file_obj in enumerate(files):
+            file_path_str = getattr(file_obj, "name", str(file_obj))
+            # Keep each uploaded file in its own directory so duplicate names
+            # cannot overwrite one another; ingestion walks subdirectories.
+            file_dir = data_dir / f"file-{index:04d}"
+            file_dir.mkdir()
+            dest_path = file_dir / Path(file_path_str).name
+            shutil.copyfile(file_path_str, dest_path)
 
-    saved_paths = []
-    for file_obj in files:
-        file_path_str = getattr(file_obj, "name", str(file_obj))
-        dest_path = data_dir / Path(file_path_str).name
-        with open(file_path_str, "rb") as f_in:
-            with open(dest_path, "wb") as f_out:
-                f_out.write(f_in.read())
-        saved_paths.append(dest_path)
-
-    result = ingest_documents(path=data_dir, vector_store=vector_store, reset=False)
+        result = ingest_documents(path=data_dir, vector_store=vector_store, reset=False)
     status_msg = f"**Status**: {result.get('status', '').upper()}\n\n{result.get('message', '')}\n\n"
     status_msg += f"- **Files Processed**: {result.get('files_processed', 0)}\n"
     status_msg += f"- **Pages Processed**: {result.get('pages_processed', 0)}\n"
@@ -172,4 +170,14 @@ with gr.Blocks(title="Ask My Docs — RAG Document Assistant", css=custom_css, t
     )
 
 if __name__ == "__main__":
-    demo.queue().launch(server_name="0.0.0.0", server_port=7860)
+    username = settings.APP_USERNAME.strip()
+    password = settings.APP_PASSWORD
+    placeholder_password = password.strip().lower() in {
+        "replace-with-a-strong-password", "your-password", "placeholder"
+    }
+    auth = (username, password) if username and password and not placeholder_password else None
+    demo.queue().launch(
+        server_name="0.0.0.0" if auth else "127.0.0.1",
+        server_port=7860,
+        auth=auth,
+    )

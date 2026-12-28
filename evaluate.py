@@ -53,7 +53,7 @@ def main():
         "--generate",
         "-g",
         action="store_true",
-        help="Also evaluate answer generation quality (Faithfulness, Answer Relevancy)",
+        help="Also report lexical answer grounding and expected-answer token overlap estimates.",
     )
     parser.add_argument(
         "--output",
@@ -160,9 +160,9 @@ def main():
         print(f"Context Precision:          {report.mean_context_precision:.4f}")
         print(f"Avg Retrieval Latency:      {report.mean_retrieval_latency_ms:.2f} ms")
         if report.mean_faithfulness is not None:
-            print(f"Faithfulness Score:         {report.mean_faithfulness:.4f}")
+            print(f"Lexical Faithfulness Estimate: {report.mean_faithfulness:.4f}")
         if report.mean_answer_relevancy is not None:
-            print(f"Answer Relevancy Score:     {report.mean_answer_relevancy:.4f}")
+            print(f"Answer Token Match:         {report.mean_answer_relevancy:.4f}")
         if report.mean_generation_latency_ms is not None:
             print(f"Avg Generation Latency:     {report.mean_generation_latency_ms:.2f} ms")
         print("=" * 60 + "\n")

@@ -127,6 +127,8 @@ class RAGGenerator:
         prompt_template: Optional[str] = None
     ):
         self.llm_provider = (llm_provider or settings.LLM_PROVIDER).lower()
+        if self.llm_provider not in {"gemini", "groq", "qwen_lora", "mock"}:
+            raise GenerationError(f"Unsupported LLM provider '{self.llm_provider}'.")
         self.model_name = model_name or settings.LLM_MODEL
         self.groq_fallback_model = getattr(settings, "GROQ_FALLBACK_MODEL", "qwen/qwen3.8-27b").strip()
         self._last_model_used = None
@@ -311,6 +313,7 @@ class RAGGenerator:
         Main answer generation method.
         Returns refusal message if no chunks are retrieved or if context is missing evidence.
         """
+        self._last_model_used = None
         if not retrieved_chunks:
             return CitedAnswer(
                 answer=self.REFUSAL_MESSAGE,
@@ -448,9 +451,11 @@ class RAGGenerator:
                             f"Gemini model '{self.model_name}' is unavailable to this API key. "
                             "Check LLM_MODEL and the models enabled for this key."
                         ) from exc
+                    provider_detail = self._sanitize_log(str(exc)).replace("\r", " ").replace("\n", " ")[:240]
                     raise GenerationError(
                         "Gemini generation failed due to a non-retryable provider error. "
-                        f"HTTP status: {code if code is not None else 'unknown'}."
+                        f"HTTP status: {code if code is not None else 'unknown'}. "
+                        f"Provider detail: {provider_detail}"
                     ) from exc
 
         # 2. Local Qwen LoRA Provider (Only when explicitly selected)
@@ -458,9 +463,9 @@ class RAGGenerator:
             try:
                 return self._call_qwen_lora(prompt)
             except Exception as e:
-                sanitized_err = self._sanitize_log(str(e))
-                print(f"Notice: Qwen LoRA execution issue ({type(e).__name__}). Synthesizing response locally.")
-                return self._mock_llm_response(prompt)
+                raise GenerationError(
+                    "Local Qwen generation failed. Check the model files, runtime dependencies, and available memory."
+                ) from e
 
         if self.llm_provider == "groq":
             if not self._is_configured_key(self.groq_api_key):
@@ -474,14 +479,17 @@ class RAGGenerator:
                     "Check GROQ_API_KEY, model access, and network connectivity."
                 ) from exc
 
-        # 4. Mock / Local grounded response synthesis (for automated tests)
-        return self._mock_llm_response(prompt)
+        if self.llm_provider == "mock":
+            return self._mock_llm_response(prompt)
 
-    def _generate_with_gemini_model(self, model: str, prompt: str, fallback: bool = False) -> str:
+        raise GenerationError(f"Unsupported LLM provider '{self.llm_provider}'.")
+
+    def _generate_with_gemini_model(self, model: str, prompt: str) -> str:
         config = {
-            "max_output_tokens": 512,
+            "max_output_tokens": settings.LLM_MAX_OUTPUT_TOKENS,
             "thinking_config": self._gemini_types.ThinkingConfig(
-                thinking_level="minimal" if fallback else "low"
+                # Gemini 3.8 Flash supports low/medium/high; minimal is invalid.
+                thinking_level="low"
             ),
         }
         # Gemini Flash-Lite rejects sampling settings such as temperature.
@@ -502,7 +510,7 @@ class RAGGenerator:
         response = client.chat.completions.create(
             model=self.groq_fallback_model,
             messages=[{"role": "user", "content": prompt}],
-            max_completion_tokens=512,
+            max_completion_tokens=settings.LLM_MAX_OUTPUT_TOKENS,
             reasoning_effort="none",
         )
         self._last_model_used = f"Groq {self.groq_fallback_model}"
@@ -632,6 +640,7 @@ class RAGGenerator:
         if cleaned and cleaned[0].islower():
             cleaned = cleaned[0].upper() + cleaned[1:]
 
+        self._last_model_used = "Qwen local model"
         return cleaned if cleaned else response_text
 
     def _mock_llm_response(self, prompt: str) -> str:

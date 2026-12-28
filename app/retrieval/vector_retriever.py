@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -52,6 +53,9 @@ class VectorRetriever(BaseRetriever):
                 "Sparse BM25 index is unavailable or out of sync with Chroma. Retrieval was stopped; "
                 "repair/rebuild the sparse index before retrying."
             ) from exc
+        # Dense embedding lookup and SQLite BM25 use independent stores. Run
+        # them together so hybrid latency is bounded by the slower search.
+        self._search_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="rag-search")
 
     @staticmethod
     def _identity(item: Dict[str, Any]) -> Optional[str]:
@@ -75,14 +79,20 @@ class VectorRetriever(BaseRetriever):
             return []
         k = max(1, int(top_k if top_k is not None else settings.TOP_K))
         try:
-            dense = self.vector_store.query(
+            dense_future = self._search_pool.submit(
+                self.vector_store.query,
                 query_text=query,
-                # The vector store caps this value to its collection size. Avoid
-                # a separate count query on every user question.
                 top_k=max(k, self.dense_candidate_k),
                 where=where,
             )
-            sparse = self.sparse_index.search(query, top_k=self.sparse_candidate_k, where=where)
+            sparse_future = self._search_pool.submit(
+                self.sparse_index.search,
+                query,
+                top_k=self.sparse_candidate_k,
+                where=where,
+            )
+            dense = dense_future.result()
+            sparse = sparse_future.result()
         except Exception as exc:
             logger.exception("Hybrid retrieval failed.")
             raise RetrievalError(

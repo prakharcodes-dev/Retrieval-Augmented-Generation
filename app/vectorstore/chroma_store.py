@@ -138,12 +138,9 @@ class ChromaVectorStore(BaseVectorStore):
             return []
 
         k = top_k or settings.TOP_K
-        total_docs = self.get_count()
-
-        if total_docs == 0:
-            return []
-
-        k = min(k, total_docs)
+        # Chroma returns an empty result for an empty collection and caps
+        # n_results to the available rows. Avoid a separate count query here.
+        k = max(1, int(k))
 
         # Validate where filter if provided
         sanitized_where = None

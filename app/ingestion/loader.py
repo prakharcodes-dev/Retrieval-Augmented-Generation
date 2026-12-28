@@ -203,8 +203,7 @@ class DocumentLoader:
                             "title": title,
                             "page_number": i + 1,
                             "page": i + 1,
-                            "ingestion_timestamp": timestamp,
-                            "file_path": str(path.resolve())
+                            "ingestion_timestamp": timestamp
                         }
                         batch_pages.append(DocumentPage(text=page_text, metadata=metadata))
                 extracted_by_mupdf = True
@@ -230,8 +229,7 @@ class DocumentLoader:
                                 "title": title,
                                 "page_number": i + 1,
                                 "page": i + 1,
-                                "ingestion_timestamp": timestamp,
-                                "file_path": str(path.resolve())
+                                "ingestion_timestamp": timestamp
                             }
                             batch_pages.append(DocumentPage(text=page_text, metadata=metadata))
                 except Exception as e:
@@ -272,8 +270,7 @@ class DocumentLoader:
             "title": val_info["title"],
             "page_number": None,
             "page": None,
-            "ingestion_timestamp": timestamp,
-            "file_path": str(path.resolve())
+            "ingestion_timestamp": timestamp
         }
         return [DocumentPage(text=content, metadata=metadata)]
 

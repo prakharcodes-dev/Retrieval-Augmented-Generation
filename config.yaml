@@ -24,3 +24,4 @@ llm:
   groq_fallback_model: qwen/qwen3.8-27b
   base_model: Qwen/Qwen2.5-3B-Instruct
   temperature: 0.0
+  max_output_tokens: 384

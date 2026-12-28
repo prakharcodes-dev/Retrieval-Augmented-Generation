@@ -90,16 +90,20 @@ def test_gemini_auth_key_with_aq_prefix_is_not_rejected(mock_generator, monkeypa
     )
     monkeypatch.setitem(sys.modules, "google.genai", genai_types)
 
+    requests = []
+    def generate(**kwargs):
+        requests.append(kwargs)
+        return SimpleNamespace(text="Gemini answer")
+
     mock_generator.llm_provider = "gemini"
     mock_generator.api_key = "AQ.test-auth-key"
     mock_generator._gemini_types = genai_types.types
     mock_generator._gemini_client = SimpleNamespace(
-        models=SimpleNamespace(
-            generate_content=lambda **kwargs: SimpleNamespace(text="Gemini answer")
-        )
+        models=SimpleNamespace(generate_content=generate)
     )
 
     assert mock_generator._call_llm("test prompt") == "Gemini answer"
+    assert requests[0]["config"]["thinking_config"] == {"thinking_level": "low"}
 
 
 @pytest.mark.parametrize("status", [503, 429])
@@ -218,3 +222,23 @@ def test_gemini_invalid_key_is_actionable_and_not_retried(mock_generator):
         mock_generator._call_llm("question")
     assert "sensitive details" not in str(error.value)
     assert len(calls) == 1
+
+
+def test_unknown_llm_provider_is_rejected():
+    with pytest.raises(GenerationError, match="Unsupported LLM provider"):
+        RAGGenerator(llm_provider="gemini-typo")
+
+
+def test_qwen_failure_does_not_return_a_mock_answer(mock_generator, monkeypatch):
+    mock_generator.llm_provider = "qwen_lora"
+    mock_called = []
+
+    def fail_local_model(prompt):
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(mock_generator, "_call_qwen_lora", fail_local_model)
+    monkeypatch.setattr(mock_generator, "_mock_llm_response", lambda prompt: mock_called.append(prompt) or "fake answer")
+
+    with pytest.raises(GenerationError, match="Local Qwen generation failed"):
+        mock_generator._call_llm("question")
+    assert mock_called == []

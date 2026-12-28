@@ -66,8 +66,8 @@ class EvaluationReport:
                 "Reciprocal Rank": round(r.get("reciprocal_rank", 0.0), 4),
                 "Context Precision": round(r.get("context_precision", 0.0), 4),
                 "Retrieval Latency (ms)": round(r.get("retrieval_latency_ms", 0.0), 2),
-                "Faithfulness": round(r["faithfulness"], 4) if r.get("faithfulness") is not None else None,
-                "Relevancy": round(r["answer_relevancy"], 4) if r.get("answer_relevancy") is not None else None,
+                "Lexical Faithfulness Estimate": round(r["faithfulness"], 4) if r.get("faithfulness") is not None else None,
+                "Answer Token Match": round(r["answer_relevancy"], 4) if r.get("answer_relevancy") is not None else None,
                 "Retrieved Chunks": len(r.get("retrieved_chunks", [])),
                 "Generated Answer": (r.get("generated_answer") or "")[:100] + "..." if r.get("generated_answer") else "",
             })
@@ -110,8 +110,10 @@ class RAGEvaluator:
             t0 = time.perf_counter()
             try:
                 retrieved = retriever.retrieve(sample.question, top_k=k)
-            except Exception as e:
-                retrieved = []
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Retrieval failed for evaluation sample '{sample.id}'. No evaluation report was produced."
+                ) from exc
             retrieval_ms = (time.perf_counter() - t0) * 1000.0
             latencies_ms.append(retrieval_ms)
 
@@ -217,9 +219,11 @@ class RAGEvaluator:
                 gen_result = generator.generate(sample.question, retrieved)
                 gen_ms = (time.perf_counter() - t0) * 1000.0
                 ans_text = getattr(gen_result, "answer", str(gen_result))
-            except Exception as e:
+            except Exception as exc:
                 gen_ms = (time.perf_counter() - t0) * 1000.0
-                ans_text = f"Error during generation: {e}"
+                raise RuntimeError(
+                    f"Generation failed for evaluation sample '{sample.id}'. No answer quality report was produced."
+                ) from exc
 
             gen_latencies_ms.append(gen_ms)
             f_score = calculate_faithfulness(ans_text, retrieved)

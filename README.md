@@ -24,7 +24,7 @@ The platform provides 5 integrated core capabilities:
 1. **RAG Evaluation and Testing System**:
    - Reusable benchmark dataset with 25 diverse test cases covering factual, numerical, comparison, definition, overview, and negative control queries.
    - Comprehensive retrieval metrics: **Precision@K**, **Recall@K**, **Hit Rate**, **Mean Reciprocal Rank (MRR)**, and **Context Precision**.
-   - Answer-quality evaluation: **Faithfulness** (context grounding) and **Answer Relevancy**.
+   - Answer text estimates: lexical overlap with retrieved context and token overlap with expected answers. These are heuristics, not semantic or entailment judges.
    - Downloadable reports in standard **JSON** and **CSV** formats.
    - Operable both via the **Streamlit Web UI** and the command-line interface (`python evaluate.py`).
 
@@ -67,8 +67,8 @@ The platform provides 5 integrated core capabilities:
 | **Document Processing** | PyMuPDF (fitz), PyPDF | Safe multi-page PDF extraction and streaming page slicing |
 | **Embeddings** | Google Gemini (`gemini-embedding-001`) / Mock | Dense vector representation generation |
 | **LLM Generation** | Google Gemini API (`gemini-3.8-flash`), Groq (`qwen3.8-27b`), Qwen LoRA | Context-grounded response generation |
-| **Evaluation Suite** | Custom Metric Engine, Pandas | Precision@K, Recall@K, Hit Rate, MRR, Context Precision, Faithfulness |
-| **Testing** | Pytest, ReportLab | Comprehensive automated unit test suite (84 tests) |
+| **Evaluation Suite** | Custom Metric Engine, Pandas | Precision@K, Recall@K, Hit Rate, MRR, Context Precision, lexical answer estimates |
+| **Testing** | Pytest, ReportLab | Automated unit test suite |
 | **Resource Guard** | `psutil`, `threading` | System RAM monitoring, garbage collection, and lazy-loading locks |
 
 ---
@@ -142,7 +142,7 @@ d:\RAG\
 │   │   ├── comparator.py           # 3-way retrieval comparator (Vector vs BM25 vs Hybrid)
 │   │   ├── dataset.py              # EvaluationDataset & EvaluationSample schema
 │   │   ├── evaluator.py            # RAGEvaluator engine & EvaluationReport
-│   │   └── metrics.py              # Precision@K, Recall@K, Hit Rate, MRR, Faithfulness
+│   │   └── metrics.py              # Retrieval metrics and lexical answer estimates
 │   ├── generation/                 # LLM generation & citation formatters
 │   ├── ingestion/                  # Document ingestion & validation
 │   │   ├── chunker.py              # Deterministic token chunker
@@ -254,14 +254,18 @@ Each sample contains:
 
 ### Answer Quality Metrics
 
-1. **Faithfulness**:
-   Evaluates whether claims and sentences in the generated answer are grounded in the retrieved context, preventing hallucination.
-2. **Answer Relevancy**:
-   Measures token overlap and semantic alignment between the generated response and the original user question or ground truth.
+1. **Lexical Faithfulness Estimate**:
+   A sentence-level token-overlap heuristic against retrieved context. It is a screening signal, not an entailment or hallucination detector.
+2. **Answer Token Match**:
+   Token F1 overlap against the expected answer. It does not recognize semantic paraphrases and should not be treated as an LLM-as-judge score.
 
 ---
 
 ## 🚀 How to Run the Application & Features
+
+### UI Access
+
+Both web interfaces bind to localhost by default. Set `APP_USERNAME` and `APP_PASSWORD` in `.env` (or Streamlit secrets) to enable the same single-account login in Streamlit and Gradio. Gradio only binds to external interfaces when those credentials are configured; Streamlit also refuses non-local binding without them. The app uses one shared document workspace, so this is intended for one trusted owner, not separate tenant accounts.
 
 ### 1. Web UI (Streamlit - Recommended)
 ```powershell
@@ -269,7 +273,7 @@ Each sample contains:
 ```
 Open your browser at `http://localhost:8501`.
 
-The sidebar includes a **Clear Vector Database** button. One click immediately removes all documents from the active Chroma collection and SQLite BM25 index. It is available to every app visitor, so anyone with access to the public app can erase the shared index. Back up the `vectorstore/` directory before using it.
+The sidebar includes a **Clear Vector Database** button. It removes all documents from the active Chroma collection and SQLite BM25 index for the shared workspace.
 
 #### Available UI Tabs:
 - **💬 Chat Assistant**: Natural document conversation with citation expanders, developer chunk inspection, and real-time latency badges.
@@ -291,7 +295,7 @@ Run 3-way retrieval method comparison:
 .venv\Scripts\python.exe evaluate.py --compare --top-k 5
 ```
 
-Run full evaluation including answer generation quality (Faithfulness & Relevancy):
+Run full evaluation including answer generation and lexical answer estimates:
 ```powershell
 .venv\Scripts\python.exe evaluate.py --generate --top-k 5
 ```
