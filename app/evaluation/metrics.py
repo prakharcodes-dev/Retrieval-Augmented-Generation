@@ -238,17 +238,18 @@ def calculate_faithfulness(
     refusal_message: str = "I couldn't find sufficient evidence in the provided documents to answer that question.",
 ) -> float:
     """
-    Measures the degree to which claims in the generated answer are grounded in the retrieved context.
-    Evaluates sentence-by-sentence containment and lexical overlap.
+    Estimates whether answer sentences share enough tokens with retrieved context.
+    This lexical heuristic cannot verify entailment or semantic paraphrases.
     Returns a score between 0.0 and 1.0.
     """
     if not answer or not answer.strip():
         return 0.0
 
-    # If the answer is an intentional refusal when context was insufficient, it is 100% faithful
+    # A refusal is not a grounded answer. Score it separately as no supported
+    # answer content so blanket refusals cannot inflate the faithfulness mean.
     clean_ans = answer.strip()
     if refusal_message.lower() in clean_ans.lower():
-        return 1.0
+        return 0.0
 
     context_text = " ".join(str(c.get("text", "")) for c in context_chunks).strip()
     if not context_text:
@@ -287,8 +288,8 @@ def calculate_answer_relevancy(
     expected_answer: Optional[str] = None,
 ) -> float:
     """
-    Measures lexical and semantic alignment between the answer and the question/ground truth.
-    Uses token overlap and F1 scoring (harmonic mean of precision and recall against expected answer).
+    Measures answer token overlap with the expected answer (or question fallback).
+    This lexical heuristic does not recognize semantic paraphrases.
     Returns a score between 0.0 and 1.0.
     """
     if not answer or not answer.strip():

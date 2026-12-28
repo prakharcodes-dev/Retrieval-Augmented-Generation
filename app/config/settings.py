@@ -28,12 +28,15 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     GROQ_API_KEY: str = ""
     HF_TOKEN: str = ""
+    APP_USERNAME: str = ""
+    APP_PASSWORD: str = ""
 
     # Provider Options
     LLM_PROVIDER: str = "gemini"
     LLM_MODEL: str = "gemini-3.8-flash"
     GROQ_FALLBACK_MODEL: str = "qwen/qwen3.8-27b"
     LLM_TEMPERATURE: float = 0.0
+    LLM_MAX_OUTPUT_TOKENS: int = 384
 
     LOCAL_MODEL_PATH: str = ""
     BASE_MODEL_NAME: str = "Qwen/Qwen2.5-3B-Instruct"
@@ -64,7 +67,7 @@ class Settings(BaseSettings):
         if value is None:
             return None
         if key in {
-            "TOP_K", "DENSE_CANDIDATE_K", "SPARSE_CANDIDATE_K", "RRF_K",
+            "TOP_K", "DENSE_CANDIDATE_K", "SPARSE_CANDIDATE_K", "RRF_K", "LLM_MAX_OUTPUT_TOKENS",
             "CHUNK_SIZE", "CHUNK_OVERLAP", "MAX_FILE_SIZE_MB", "MAX_PDF_PAGES",
         }:
             return int(value)
@@ -97,6 +100,7 @@ class Settings(BaseSettings):
             self.LLM_MODEL = yaml_cfg["llm"].get("model", self.LLM_MODEL)
             self.GROQ_FALLBACK_MODEL = yaml_cfg["llm"].get("groq_fallback_model", self.GROQ_FALLBACK_MODEL)
             self.LLM_TEMPERATURE = yaml_cfg["llm"].get("temperature", self.LLM_TEMPERATURE)
+            self.LLM_MAX_OUTPUT_TOKENS = int(yaml_cfg["llm"].get("max_output_tokens", self.LLM_MAX_OUTPUT_TOKENS))
             if "adapter_path" in yaml_cfg["llm"]:
                 adapter_p = yaml_cfg["llm"]["adapter_path"]
                 if adapter_p and os.path.exists(adapter_p):
@@ -110,8 +114,8 @@ class Settings(BaseSettings):
         # variables in increasing precedence. Only names are inspected here;
         # credentials are never logged or included in errors.
         config_keys = (
-            "GEMINI_API_KEY", "GROQ_API_KEY",
-            "LLM_PROVIDER", "LLM_MODEL", "LLM_TEMPERATURE", "GROQ_FALLBACK_MODEL",
+            "GEMINI_API_KEY", "GROQ_API_KEY", "APP_USERNAME", "APP_PASSWORD",
+            "LLM_PROVIDER", "LLM_MODEL", "LLM_TEMPERATURE", "LLM_MAX_OUTPUT_TOKENS", "GROQ_FALLBACK_MODEL",
             "EMBEDDING_PROVIDER", "EMBEDDING_MODEL",
             "VECTOR_STORE_PROVIDER", "CHROMA_PERSIST_DIR", "COLLECTION_NAME",
             "TOP_K", "DENSE_CANDIDATE_K", "SPARSE_CANDIDATE_K", "RRF_K", "RETRIEVAL_FUSION",

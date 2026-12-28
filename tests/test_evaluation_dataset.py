@@ -6,6 +6,7 @@ import json
 import pytest
 from pathlib import Path
 from app.evaluation.dataset import EvaluationDataset, EvaluationSample
+from app.evaluation.evaluator import RAGEvaluator
 
 
 def test_evaluation_sample_validations():
@@ -27,6 +28,19 @@ def test_evaluation_sample_validations():
     # Missing question raises ValueError
     with pytest.raises(ValueError, match="non-empty 'question'"):
         EvaluationSample.from_dict({"id": "s1", "question": ""})
+
+
+def test_retrieval_failure_stops_evaluation_instead_of_scoring_empty_results():
+    dataset = EvaluationDataset(samples=[
+        EvaluationSample(id="sample_1", question="What is RAG?", expected_answer="A grounded answer.")
+    ])
+
+    class BrokenRetriever:
+        def retrieve(self, question, top_k=None):
+            raise OSError("index unavailable")
+
+    with pytest.raises(RuntimeError, match="sample_1"):
+        RAGEvaluator().evaluate_retrieval(dataset, BrokenRetriever())
 
 
 def test_dataset_filtering_and_summary():

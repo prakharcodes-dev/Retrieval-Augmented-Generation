@@ -140,9 +140,9 @@ def test_faithfulness_calculation():
     ans_hallucinated = "The Eiffel Tower was constructed in Paris during the nineteenth century."
     assert calculate_faithfulness(ans_hallucinated, context) <= 0.3
 
-    # Refusal on missing context is 100% faithful
+    # Refusals do not count as grounded answers.
     ans_refusal = "I couldn't find sufficient evidence in the provided documents to answer that question."
-    assert calculate_faithfulness(ans_refusal, []) == 1.0
+    assert calculate_faithfulness(ans_refusal, []) == 0.0
 
 
 def test_answer_relevancy_calculation():

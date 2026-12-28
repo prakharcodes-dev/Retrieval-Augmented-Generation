@@ -7,6 +7,7 @@ document validation, RAG evaluation, retrieval comparison, and performance track
 from __future__ import annotations
 
 import hashlib
+import hmac
 import os
 import sys
 import tempfile
@@ -63,21 +64,51 @@ def get_retriever():
     return VectorRetriever(vector_store=get_vector_store(), sparse_index=get_sparse_index())
 
 
+def require_ui_login() -> None:
+    """Require the configured single-account login before exposing shared documents."""
+    username = settings.APP_USERNAME.strip()
+    password = settings.APP_PASSWORD
+    placeholder_password = password.strip().lower() in {
+        "replace-with-a-strong-password", "your-password", "placeholder"
+    }
+    if not username or not password or placeholder_password:
+        server_address = str(st.get_option("server.address") or "localhost").strip().lower()
+        if server_address not in {"localhost", "127.0.0.1", "::1"}:
+            st.error("Set APP_USERNAME and APP_PASSWORD before exposing this app beyond localhost.")
+            st.stop()
+        return
+
+    if st.session_state.get("authenticated_user") == username:
+        return
+
+    st.title("RAG Document Assistant sign in")
+    with st.form("rag_login"):
+        entered_user = st.text_input("Username")
+        entered_password = st.text_input("Password", type="password")
+        submitted = st.form_submit_button("Sign in")
+    credentials_match = (
+        hmac.compare_digest(entered_user.encode("utf-8"), username.encode("utf-8"))
+        and hmac.compare_digest(entered_password.encode("utf-8"), password.encode("utf-8"))
+    )
+    if submitted and credentials_match:
+        st.session_state.authenticated_user = username
+        st.rerun()
+    if submitted:
+        st.error("The username or password is incorrect.")
+    st.stop()
+
+
 def main():
+    require_ui_login()
     st.title("📚 RAG Document Assistant")
     st.caption("Production-Ready Retrieval-Augmented Generation System with Benchmark Evaluation & Performance Tracking")
 
     # Session state initialization for rerun idempotency and state tracking
-    if "messages" not in st.session_state:
-        st.session_state.messages = []
-    if "processed_hashes" not in st.session_state:
-        st.session_state.processed_hashes = set()
-    if "app_state" not in st.session_state:
-        st.session_state.app_state = OperationState.READY
-    if "eval_report" not in st.session_state:
-        st.session_state.eval_report = None
-    if "comparison_report" not in st.session_state:
-        st.session_state.comparison_report = None
+    st.session_state.setdefault("messages", [])
+    st.session_state.setdefault("processed_hashes", set())
+    st.session_state.setdefault("app_state", OperationState.READY)
+    st.session_state.setdefault("eval_report", None)
+    st.session_state.setdefault("comparison_report", None)
 
     try:
         vector_store = get_vector_store()
@@ -102,7 +133,9 @@ def main():
 
         col3, col4 = st.columns(2)
         col3.metric("Free RAM (MB)", f"{mem_stats['available_ram_mb']:.0f}")
-        col4.metric("State", st.session_state.app_state.value)
+        app_state = st.session_state.get("app_state", OperationState.READY)
+        state_label = getattr(app_state, "value", str(app_state))
+        col4.metric("State", state_label)
 
         st.divider()
 
@@ -351,7 +384,7 @@ def main():
         st.subheader("🔬 RAG Evaluation & Testing Suite")
         st.markdown(
             "Evaluate retrieval quality (**Precision@K**, **Recall@K**, **Hit Rate**, **MRR**, **Context Precision**) "
-            "and answer quality (**Faithfulness**, **Answer Relevancy**) against ground truth test cases."
+            "and answer text overlap estimates against ground truth test cases."
         )
 
         dataset_path = Path("data/evaluation/default_eval_dataset.json")
@@ -373,22 +406,26 @@ def main():
             c_ctrl1, c_ctrl2, c_ctrl3 = st.columns([2, 1, 1])
             selected_cat = c_ctrl1.selectbox("Filter Category", categories, index=0)
             eval_k = c_ctrl2.slider("Evaluation Top-K", 1, 10, 5, key="eval_k_slider")
-            enable_gen = c_ctrl3.checkbox("Evaluate Answers", value=False, help="Runs answer generator to compute Faithfulness and Answer Relevancy.")
+            enable_gen = c_ctrl3.checkbox("Evaluate Answers", value=False, help="Runs generation and reports lexical faithfulness and answer token overlap estimates.")
 
             target_ds = eval_dataset if selected_cat == "All" else eval_dataset.filter_by_category(selected_cat)
 
             if st.button("🚀 Run RAG Evaluation", type="primary", key="btn_run_eval"):
                 with st.spinner(f"Evaluating {len(target_ds)} test cases across retrieval pipeline..."):
-                    evaluator = RAGEvaluator(top_k=eval_k)
-                    generator = get_generator() if enable_gen else None
-                    report = evaluator.evaluate_pipeline(
-                        dataset=target_ds,
-                        retriever=retriever,
-                        generator=generator,
-                        top_k=eval_k,
-                        evaluate_answers=enable_gen,
-                    )
-                    st.session_state.eval_report = report
+                    try:
+                        evaluator = RAGEvaluator(top_k=eval_k)
+                        generator = get_generator() if enable_gen else None
+                        report = evaluator.evaluate_pipeline(
+                            dataset=target_ds,
+                            retriever=retriever,
+                            generator=generator,
+                            top_k=eval_k,
+                            evaluate_answers=enable_gen,
+                        )
+                        st.session_state.eval_report = report
+                    except Exception as exc:
+                        st.session_state.eval_report = None
+                        st.error(f"Evaluation stopped because a retrieval or generation request failed: {exc}")
 
             report = st.session_state.eval_report
             if report:
@@ -403,16 +440,16 @@ def main():
                 if report.mean_faithfulness is not None or report.mean_answer_relevancy is not None:
                     g_cols = st.columns(3)
                     if report.mean_faithfulness is not None:
-                        g_cols[0].metric("Faithfulness Score", f"{report.mean_faithfulness * 100:.1f}%")
+                        g_cols[0].metric("Lexical Faithfulness Estimate", f"{report.mean_faithfulness * 100:.1f}%")
                     if report.mean_answer_relevancy is not None:
-                        g_cols[1].metric("Answer Relevancy", f"{report.mean_answer_relevancy * 100:.1f}%")
+                        g_cols[1].metric("Answer Token Match", f"{report.mean_answer_relevancy * 100:.1f}%")
                     g_cols[2].metric("Avg Retrieval Latency", f"{report.mean_retrieval_latency_ms:.1f} ms")
                 else:
                     st.caption(f"⏱️ Average Retrieval Latency: **{report.mean_retrieval_latency_ms:.2f} ms**")
 
                 st.markdown("#### 📋 Detailed Query Results")
                 df_results = report.to_dataframe()
-                st.dataframe(df_results, use_container_width=True)
+                st.dataframe(df_results, width="stretch")
 
                 d_col1, d_col2 = st.columns(2)
                 d_col1.download_button(
@@ -467,7 +504,7 @@ def main():
 
             st.markdown("#### 📊 Metric Comparison Table")
             cmp_df = cmp_rep.to_dataframe()
-            st.dataframe(cmp_df, use_container_width=True)
+            st.dataframe(cmp_df, width="stretch")
 
             # Comparative Charts
             c_chart1, c_chart2 = st.columns(2)
@@ -525,20 +562,20 @@ def main():
                     "Min Latency (ms)": m_data["min_ms"],
                     "Max Latency (ms)": m_data["max_ms"],
                 })
-            st.dataframe(pd.DataFrame(method_rows), use_container_width=True)
+            st.dataframe(pd.DataFrame(method_rows), width="stretch")
 
         st.markdown("#### 📜 Recent Query Traces")
         recent_queries = performance_tracker.get_recent_query_records(limit=25)
         if recent_queries:
             df_queries = pd.DataFrame(recent_queries)
-            st.dataframe(df_queries, use_container_width=True)
+            st.dataframe(df_queries, width="stretch")
         else:
             st.info("No queries tracked yet in this session. Ask questions in the Chat Assistant tab to populate live performance traces.")
 
         recent_ingests = performance_tracker.get_recent_ingestion_records(limit=10)
         if recent_ingests:
             st.markdown("#### 📦 Recent Ingestion Traces")
-            st.dataframe(pd.DataFrame(recent_ingests), use_container_width=True)
+            st.dataframe(pd.DataFrame(recent_ingests), width="stretch")
 
         if st.button("🗑️ Reset Performance History", key="btn_reset_perf"):
             performance_tracker.reset()
