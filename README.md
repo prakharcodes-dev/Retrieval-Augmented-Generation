@@ -273,10 +273,10 @@ Both web interfaces bind to localhost by default. Set `APP_USERNAME` and `APP_PA
 ```
 Open your browser at `http://localhost:8501`.
 
-The sidebar includes a **Clear Vector Database** button. It removes all documents from the active Chroma collection and SQLite BM25 index for the shared workspace.
+The Streamlit UI uses a consistent dark theme and a structured sidebar for navigation, compact system metrics, document uploads, and settings. The chat screen shows a welcome message and suggested questions before the first question. Its single-line composer sits near the bottom of the initial screen and remains in normal page flow while scrolling. The welcome message and suggestions disappear after the first question. Use **Clear chat** to reset the visible conversation, or **Clear document index** in Settings to remove all documents from the active Chroma collection and SQLite BM25 index for the shared workspace.
 
 #### Available UI Tabs:
-- **💬 Chat Assistant**: Natural document conversation with citation expanders, developer chunk inspection, and real-time latency badges.
+- **💬 Chat Assistant**: Natural document conversation with citation expanders, optional retrieved-chunk inspection, and real-time latency badges.
 - **🔬 RAG Evaluation**: Select test category, adjust Top-K, optionally enable answer quality evaluation, run benchmarks, view per-query tables, and download JSON/CSV reports.
 - **⚖️ Retrieval Comparison**: Compare Vector Search vs BM25 Search vs Hybrid Search with accuracy and latency charts.
 - **⚡ Performance Monitor**: View live latency summary cards (Avg, P50, P95), method breakdowns, ingestion throughput, and recent query traces.
